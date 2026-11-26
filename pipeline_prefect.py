@@ -1,0 +1,198 @@
+"""
+pipeline_prefect.py
+Pipeline MLOps du projet "Prédiction de pluie" orchestré avec Prefect.
+
+Utilisation :
+    python pipeline_prefect.py --flow all
+    python pipeline_prefect.py --flow train        (ou --flow entrainement)
+    python pipeline_prefect.py --flow evaluate
+    python pipeline_prefect.py --flow code
+    python pipeline_prefect.py --flow install
+"""
+
+import argparse
+import subprocess
+import sys
+
+from prefect import flow, task, get_run_logger
+
+from main import (
+    prepare_data,
+    train_model,
+    evaluate_model,
+    save_model,
+    load_model,
+    predict,
+    DATA_PATH,
+    MODEL_PATH,
+)
+
+PYTHON_BIN = sys.executable  # le python du venv actif
+CODE_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
+
+
+def _run(cmd):
+    """Exécuter une commande shell et arrêter le pipeline si elle échoue."""
+    logger = get_run_logger()
+    logger.info("Commande : %s", " ".join(cmd))
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.stdout:
+        logger.info(result.stdout)
+    if result.returncode != 0:
+        logger.error(result.stderr)
+        raise RuntimeError(f"Échec de la commande : {' '.join(cmd)}")
+
+
+# ---------------------------------------------------------------
+# Tâches liées au projet (Git) et à l'environnement
+# ---------------------------------------------------------------
+@task(name="git-pull")
+def git_pull():
+    """Récupérer la dernière version du projet depuis le repo Git distant."""
+    logger = get_run_logger()
+    result = subprocess.run(["git", "pull"], capture_output=True, text=True)
+    if result.returncode == 0:
+        logger.info("Projet à jour : %s", result.stdout.strip())
+    else:
+        logger.warning("git pull ignoré : %s", result.stderr.strip())
+
+
+@task(name="install-dependencies")
+def install_dependencies():
+    """Installer les dépendances listées dans requirements.txt."""
+    _run([PYTHON_BIN, "-m", "pip", "install", "-q", "-r", "requirements.txt"])
+
+
+# ---------------------------------------------------------------
+# Tâches liées au suivi du code
+# ---------------------------------------------------------------
+@task(name="format-code")
+def format_code():
+    """Formater le code avec black."""
+    _run([PYTHON_BIN, "-m", "black", *CODE_FILES])
+
+
+@task(name="quality-code")
+def quality_code():
+    """Vérifier la qualité du code avec flake8."""
+    _run([PYTHON_BIN, "-m", "flake8", "--max-line-length=88", *CODE_FILES])
+
+
+@task(name="unit-tests")
+def unit_tests():
+    """Exécuter les tests unitaires avec pytest."""
+    _run([PYTHON_BIN, "-m", "pytest", "-v", "tests/"])
+
+
+# ---------------------------------------------------------------
+# Tâches liées aux données et au modèle (fonctions de main.py)
+# ---------------------------------------------------------------
+@task(name="prepare-data")
+def task_prepare_data():
+    """Charger et préparer les données."""
+    X_train, X_test, y_train, y_test = prepare_data(DATA_PATH)
+    get_run_logger().info("Train = %s | Test = %s", X_train.shape, X_test.shape)
+    return X_train, X_test, y_train, y_test
+
+
+@task(name="train-model")
+def task_train_model(X_train, y_train):
+    """Entraîner le modèle."""
+    model = train_model(X_train, y_train)
+    get_run_logger().info("Modèle entraîné !")
+    return model
+
+
+@task(name="save-model")
+def task_save_model(model):
+    """Sauvegarder le modèle."""
+    save_model(model, MODEL_PATH)
+
+
+@task(name="load-model")
+def task_load_model():
+    """Charger le modèle sauvegardé."""
+    return load_model(MODEL_PATH)
+
+
+@task(name="evaluate-model")
+def task_evaluate_model(model, X_test, y_test):
+    """Évaluer le modèle."""
+    accuracy = evaluate_model(model, X_test, y_test)
+    get_run_logger().info("Accuracy = %.3f", accuracy)
+    return accuracy
+
+
+@task(name="predict")
+def task_predict(model, humidite=85):
+    """Prédire s'il va pleuvoir pour un taux d'humidité."""
+    resultat, proba = predict(model, humidite)
+    texte = "Pluie" if resultat == 1 else "Pas de pluie"
+    get_run_logger().info(
+        "Humidité %s %% -> %s (%.1f %%)", humidite, texte, proba * 100
+    )
+    return resultat
+
+
+# ---------------------------------------------------------------
+# Flows
+# ---------------------------------------------------------------
+@flow(name="install", log_prints=True)
+def flow_install():
+    """Installer les dépendances."""
+    install_dependencies()
+
+
+@flow(name="code", log_prints=True)
+def flow_code():
+    """Formatage, qualité du code et tests unitaires."""
+    format_code()
+    quality_code()
+    unit_tests()
+
+
+@flow(name="train", log_prints=True)
+def flow_train():
+    """Préparer les données, entraîner et sauvegarder le modèle."""
+    X_train, X_test, y_train, y_test = task_prepare_data()
+    model = task_train_model(X_train, y_train)
+    task_save_model(model)
+
+
+@flow(name="evaluate", log_prints=True)
+def flow_evaluate():
+    """Charger le modèle sauvegardé et l'évaluer."""
+    X_train, X_test, y_train, y_test = task_prepare_data()
+    model = task_load_model()
+    task_evaluate_model(model, X_test, y_test)
+
+
+@flow(name="all", log_prints=True)
+def flow_all():
+    """Pipeline complet : git, dépendances, code, données, modèle."""
+    git_pull()
+    install_dependencies()
+    flow_code()
+    X_train, X_test, y_train, y_test = task_prepare_data()
+    model = task_train_model(X_train, y_train)
+    task_save_model(model)
+    model = task_load_model()
+    task_evaluate_model(model, X_test, y_test)
+    task_predict(model, 85)
+
+
+FLOWS = {
+    "install": flow_install,
+    "code": flow_code,
+    "train": flow_train,
+    "entrainement": flow_train,
+    "evaluate": flow_evaluate,
+    "all": flow_all,
+}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Pipeline MLOps avec Prefect")
+    parser.add_argument("--flow", required=True, choices=FLOWS.keys())
+    args = parser.parse_args()
+    FLOWS[args.flow]()
