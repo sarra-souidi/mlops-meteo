@@ -8,6 +8,7 @@ Utilisation :
     python pipeline_prefect.py --flow evaluate
     python pipeline_prefect.py --flow code
     python pipeline_prefect.py --flow install
+    python pipeline_prefect.py --flow api
 """
 
 import argparse
@@ -28,7 +29,7 @@ from main import (
 )
 
 PYTHON_BIN = sys.executable  # le python du venv actif
-CODE_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
+CODE_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py", "app.py"]
 
 
 def _run(cmd):
@@ -134,6 +135,16 @@ def task_predict(model, humidite=85):
     return resultat
 
 
+@task(name="run-api")
+def run_api():
+    """Lancer l'API FastAPI avec uvicorn (Ctrl+C pour arrêter)."""
+    logger = get_run_logger()
+    logger.info("API disponible sur http://127.0.0.1:8000/docs")
+    cmd = [PYTHON_BIN, "-m", "uvicorn", "app:app", "--reload"]
+    cmd += ["--host", "0.0.0.0", "--port", "8000"]
+    subprocess.run(cmd)
+
+
 # ---------------------------------------------------------------
 # Flows
 # ---------------------------------------------------------------
@@ -181,6 +192,12 @@ def flow_all():
     task_predict(model, 85)
 
 
+@flow(name="api", log_prints=True)
+def flow_api():
+    """Lancer l'API REST de prédiction."""
+    run_api()
+
+
 FLOWS = {
     "install": flow_install,
     "code": flow_code,
@@ -188,6 +205,7 @@ FLOWS = {
     "entrainement": flow_train,
     "evaluate": flow_evaluate,
     "all": flow_all,
+    "api": flow_api,
 }
 
 
