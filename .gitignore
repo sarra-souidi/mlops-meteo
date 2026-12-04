@@ -2,3 +2,9 @@ venv/
 __pycache__/
 .pytest_cache/
 *.pkl
+mlflow.db
+mlruns/
+mlflow_ui.log
+prefect_server.log
+rapport_evaluation.txt
+model_pipeline_avant_mlflow.py
