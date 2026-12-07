@@ -14,9 +14,10 @@ import os
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from model_pipeline import load_model, predict
+from model_pipeline import load_model, load_mlflow_model, predict
 
 MODEL_PATH = "model_pluie.pkl"
+MLFLOW_MODEL_DIR = os.environ.get("MLFLOW_MODEL_DIR", "mlflow_model")
 
 app = FastAPI(
     title="API Prédiction de pluie",
@@ -24,8 +25,18 @@ app = FastAPI(
     version="1.0",
 )
 
-# Chargement du modèle entraîné depuis le disque (au démarrage de l'API)
-model = load_model(MODEL_PATH) if os.path.exists(MODEL_PATH) else None
+# Chargement du modèle au démarrage de l'API :
+# 1) en priorité le modèle exporté depuis MLflow (cas du conteneur Docker),
+# 2) sinon le fichier joblib local (cas de l'atelier 4).
+if os.path.exists(os.path.join(MLFLOW_MODEL_DIR, "MLmodel")):
+    model = load_mlflow_model(MLFLOW_MODEL_DIR)
+    MODEL_SOURCE = f"MLflow ({MLFLOW_MODEL_DIR})"
+elif os.path.exists(MODEL_PATH):
+    model = load_model(MODEL_PATH)
+    MODEL_SOURCE = f"joblib ({MODEL_PATH})"
+else:
+    model = None
+    MODEL_SOURCE = "aucun"
 
 
 class MeteoFeatures(BaseModel):
@@ -39,7 +50,11 @@ class MeteoFeatures(BaseModel):
 @app.get("/")
 def accueil():
     """Vérifier que l'API fonctionne."""
-    return {"message": "API Prédiction de pluie opérationnelle", "docs": "/docs"}
+    return {
+        "message": "API Prédiction de pluie opérationnelle",
+        "modele": MODEL_SOURCE,
+        "docs": "/docs",
+    }
 
 
 @app.post("/predict")

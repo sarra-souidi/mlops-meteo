@@ -26,8 +26,13 @@ from sklearn.metrics import (
 MLFLOW_TRACKING_URI = "sqlite:///mlflow.db"
 MLFLOW_EXPERIMENT = "prediction-pluie"
 
-mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
-mlflow.set_experiment(MLFLOW_EXPERIMENT)
+MLFLOW_MODEL_DIR = "mlflow_model"
+
+
+def init_mlflow():
+    """Configurer MLflow (base SQLite + expérience) avant d'enregistrer un run."""
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+    mlflow.set_experiment(MLFLOW_EXPERIMENT)
 
 
 def prepare_data(path="meteo.csv"):
@@ -65,6 +70,7 @@ def train_model(X_train, y_train, C=1.0, max_iter=100):
     Returns:
         LogisticRegression: modèle entraîné.
     """
+    init_mlflow()
     with mlflow.start_run(run_name="train"):
         model = LogisticRegression(C=C, max_iter=max_iter)
         model.fit(X_train, y_train)
@@ -110,6 +116,7 @@ def evaluate_model(model, X_test, y_test):
     print("Matrice de confusion :\n", matrice)
     print(rapport)
 
+    init_mlflow()
     with mlflow.start_run(run_name="evaluate"):
         # Métriques
         mlflow.log_metric("accuracy", accuracy)
@@ -168,3 +175,49 @@ def predict(model, humidite):
     resultat = model.predict(nouveau_jour)[0]
     proba = model.predict_proba(nouveau_jour)[0][1]
     return resultat, proba
+
+
+def export_mlflow_model(dst=MLFLOW_MODEL_DIR):
+    """
+    Récupérer le modèle du dernier run "train" enregistré dans MLflow
+    et le copier dans un dossier local (utilisé par l'image Docker).
+
+    Args:
+        dst (str): dossier de destination du modèle MLflow.
+
+    Returns:
+        str: identifiant (run_id) du run MLflow exporté.
+    """
+    import shutil
+
+    init_mlflow()
+    runs = mlflow.search_runs(
+        experiment_names=[MLFLOW_EXPERIMENT],
+        filter_string="attributes.run_name = 'train'",
+        order_by=["attributes.start_time DESC"],
+        max_results=1,
+    )
+    if runs.empty:
+        raise RuntimeError("Aucun run 'train' dans MLflow : entraînez d'abord.")
+    run_id = runs.iloc[0]["run_id"]
+
+    shutil.rmtree(dst, ignore_errors=True)
+    model = mlflow.sklearn.load_model(f"runs:/{run_id}/model")
+    mlflow.sklearn.save_model(model, dst, serialization_format="cloudpickle")
+    print(f"Modèle MLflow du run {run_id} exporté dans {dst}/")
+    return run_id
+
+
+def load_mlflow_model(path=MLFLOW_MODEL_DIR):
+    """
+    Charger un modèle au format MLflow depuis un dossier local.
+
+    Args:
+        path (str): dossier contenant le modèle MLflow (fichier MLmodel).
+
+    Returns:
+        modèle scikit-learn chargé.
+    """
+    model = mlflow.sklearn.load_model(path)
+    print(f"Modèle MLflow chargé depuis {path}/")
+    return model

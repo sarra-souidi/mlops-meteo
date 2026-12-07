@@ -8,3 +8,5 @@ mlflow_ui.log
 prefect_server.log
 rapport_evaluation.txt
 model_pipeline_avant_mlflow.py
+mlflow_model/
+uvicorn.log

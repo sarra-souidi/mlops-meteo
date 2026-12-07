@@ -1,0 +1,33 @@
+# Fichiers exclus de l'image Docker (image plus légère)
+
+# Environnement virtuel et caches Python
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Git
+.git/
+.gitignore
+
+# Données de suivi MLflow et Prefect (le modèle utile est dans mlflow_model/)
+mlruns/
+mlflow.db
+*.log
+rapport_evaluation.txt
+
+# Fichiers inutiles pour l'API
+model_pluie.pkl
+meteo.csv
+tests/
+test_environment.py
+deploiement_prefect.py
+pipeline_prefect.py
+main.py
+mlflow_ui.sh
+export_model.py
+requirements.txt
+model_pipeline_avant_mlflow.py
+*.ipynb
+Dockerfile
+.dockerignore

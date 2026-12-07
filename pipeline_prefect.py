@@ -9,14 +9,20 @@ Utilisation :
     python pipeline_prefect.py --flow code
     python pipeline_prefect.py --flow install
     python pipeline_prefect.py --flow api
+    python pipeline_prefect.py --flow docker-build
+    python pipeline_prefect.py --flow docker-run
+    python pipeline_prefect.py --flow docker-push
+    python pipeline_prefect.py --flow cd
 """
 
 import argparse
+import os
 import subprocess
 import sys
 
 from prefect import flow, task, get_run_logger
 
+from model_pipeline import export_mlflow_model
 from main import (
     prepare_data,
     train_model,
@@ -29,7 +35,18 @@ from main import (
 )
 
 PYTHON_BIN = sys.executable  # le python du venv actif
-CODE_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py", "app.py"]
+CODE_FILES = [
+    "model_pipeline.py",
+    "main.py",
+    "pipeline_prefect.py",
+    "app.py",
+    "export_model.py",
+]
+
+# Docker : nom de l'image (prénom_nom_classe_mlops) et compte Docker Hub
+IMAGE_NAME = "sarra_souidi_4das_i10_mlops"
+DOCKERHUB_USER = os.environ.get("DOCKERHUB_USER", "sarrasouidi")
+CONTAINER_NAME = "api-meteo"
 
 
 def _run(cmd):
@@ -146,6 +163,50 @@ def run_api():
 
 
 # ---------------------------------------------------------------
+# Tâches Docker (Atelier 6)
+# ---------------------------------------------------------------
+@task(name="export-mlflow-model")
+def task_export_mlflow_model():
+    """Copier le modèle du dernier run MLflow dans mlflow_model/."""
+    run_id = export_mlflow_model()
+    get_run_logger().info("Modèle MLflow exporté (run %s)", run_id)
+
+
+@task(name="docker-build")
+def docker_build():
+    """Construire l'image Docker de l'API."""
+    _run(["docker", "build", "-t", IMAGE_NAME, "."])
+
+
+@task(name="docker-run")
+def docker_run():
+    """(Re)lancer le conteneur de l'API sur le port 8000."""
+    subprocess.run(["docker", "rm", "-f", CONTAINER_NAME], capture_output=True)
+    _run(
+        [
+            "docker",
+            "run",
+            "-d",
+            "-p",
+            "8000:8000",
+            "--name",
+            CONTAINER_NAME,
+            IMAGE_NAME,
+        ]
+    )
+    get_run_logger().info("API disponible sur http://127.0.0.1:8000/docs")
+
+
+@task(name="docker-push")
+def docker_push():
+    """Taguer l'image puis la pousser sur Docker Hub."""
+    remote = f"{DOCKERHUB_USER}/{IMAGE_NAME}:latest"
+    _run(["docker", "tag", IMAGE_NAME, remote])
+    _run(["docker", "push", remote])
+    get_run_logger().info("Image publiée : %s", remote)
+
+
+# ---------------------------------------------------------------
 # Flows
 # ---------------------------------------------------------------
 @flow(name="install", log_prints=True)
@@ -198,6 +259,34 @@ def flow_api():
     run_api()
 
 
+@flow(name="docker-build", log_prints=True)
+def flow_docker_build():
+    """Exporter le modèle MLflow puis construire l'image Docker."""
+    task_export_mlflow_model()
+    docker_build()
+
+
+@flow(name="docker-run", log_prints=True)
+def flow_docker_run():
+    """Lancer le conteneur de l'API."""
+    docker_run()
+
+
+@flow(name="docker-push", log_prints=True)
+def flow_docker_push():
+    """Pousser l'image sur Docker Hub."""
+    docker_push()
+
+
+@flow(name="cd", log_prints=True)
+def flow_cd():
+    """CD : modèle MLflow -> image Docker -> Docker Hub -> conteneur lancé."""
+    task_export_mlflow_model()
+    docker_build()
+    docker_push()
+    docker_run()
+
+
 FLOWS = {
     "install": flow_install,
     "code": flow_code,
@@ -206,6 +295,10 @@ FLOWS = {
     "evaluate": flow_evaluate,
     "all": flow_all,
     "api": flow_api,
+    "docker-build": flow_docker_build,
+    "docker-run": flow_docker_run,
+    "docker-push": flow_docker_push,
+    "cd": flow_cd,
 }
 
 
