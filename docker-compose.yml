@@ -1,0 +1,38 @@
+# docker-compose.yml - lance les 3 conteneurs du projet "Prédiction de pluie"
+#   api    : API FastAPI + modèle MLflow     -> http://127.0.0.1:8000/docs
+#   web    : interface web de test (nginx)   -> http://127.0.0.1:8090
+#   mlflow : serveur MLflow (métriques)      -> http://127.0.0.1:5000
+#
+# Lancement : docker compose up -d --build     Arrêt : docker compose down
+
+services:
+  api:
+    build: .
+    image: sarra_souidi_4das_i10_mlops
+    container_name: api-meteo
+    ports:
+      - "8000:8000"
+
+  web:
+    build: ./web
+    image: sarra_souidi_4das_i10_mlops_web
+    container_name: web-meteo
+    ports:
+      - "8090:80"
+    depends_on:
+      - api
+
+  mlflow:
+    build: ./mlflow_server
+    image: sarra_souidi_4das_i10_mlops_mlflow
+    container_name: mlflow-meteo
+    user: "1000:1000"
+    ports:
+      - "5000:5000"
+    environment:
+      # Le dossier du projet est monté au même chemin que sur la machine,
+      # pour que MLflow retrouve la base mlflow.db et les modèles de mlruns/
+      MLFLOW_DATA: ${PWD}
+      HOME: /tmp
+    volumes:
+      - ${PWD}:${PWD}

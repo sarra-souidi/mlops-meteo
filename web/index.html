@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prédiction de pluie</title>
+  <style>
+    :root {
+      --bg: #eef3f8;
+      --card: #ffffff;
+      --ink: #1d2a3a;
+      --muted: #5f6f82;
+      --accent: #2f6fb3;
+      --rain: #2f6fb3;
+      --sun: #e0a100;
+      --line: #d8e1eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: 0 10px 30px rgba(29, 42, 58, 0.08);
+    }
+    h1 { font-size: 1.5rem; margin: 0 0 4px; }
+    .subtitle { color: var(--muted); margin: 0 0 28px; font-size: 0.95rem; }
+    label { font-weight: 600; display: block; margin-bottom: 10px; }
+    .value { font-size: 2.6rem; font-weight: 700; color: var(--accent); }
+    .value span { font-size: 1.2rem; color: var(--muted); }
+    input[type="range"] { width: 100%; margin: 8px 0 4px; accent-color: var(--accent); }
+    .scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8rem; }
+    button {
+      margin-top: 24px;
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .result {
+      margin-top: 24px;
+      padding: 20px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      display: none;
+    }
+    .result.show { display: block; }
+    .verdict { font-size: 1.4rem; font-weight: 700; margin-bottom: 12px; }
+    .bar { height: 12px; background: var(--line); border-radius: 6px; overflow: hidden; }
+    .bar div { height: 100%; width: 0; transition: width 0.4s ease; }
+    .proba { margin-top: 8px; color: var(--muted); font-size: 0.9rem; }
+    .error { color: #b3261e; }
+    footer { margin-top: 24px; color: var(--muted); font-size: 0.8rem; text-align: center; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Prédiction de pluie</h1>
+    <p class="subtitle">Choisissez le taux d'humidité, puis lancez la prédiction.</p>
+
+    <label for="humidite">Taux d'humidité</label>
+    <div class="value" id="valeur">60<span> %</span></div>
+    <input type="range" id="humidite" min="0" max="100" value="60">
+    <div class="scale"><span>0 %</span><span>50 %</span><span>100 %</span></div>
+
+    <button id="predire">Prédire</button>
+
+    <section class="result" id="resultat">
+      <div class="verdict" id="verdict"></div>
+      <div class="bar"><div id="barre"></div></div>
+      <div class="proba" id="proba"></div>
+    </section>
+
+    <footer id="modele">Modèle : chargement…</footer>
+  </main>
+
+  <script>
+    const curseur = document.getElementById("humidite");
+    const valeur = document.getElementById("valeur");
+    const bouton = document.getElementById("predire");
+    const resultat = document.getElementById("resultat");
+    const verdict = document.getElementById("verdict");
+    const barre = document.getElementById("barre");
+    const proba = document.getElementById("proba");
+
+    curseur.addEventListener("input", () => {
+      valeur.innerHTML = curseur.value + "<span> %</span>";
+    });
+
+    bouton.addEventListener("click", async () => {
+      bouton.disabled = true;
+      bouton.textContent = "Prédiction en cours…";
+      try {
+        const reponse = await fetch("/api/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ humidite: Number(curseur.value) }),
+        });
+        const data = await reponse.json();
+        if (!reponse.ok) throw new Error(data.detail || "Erreur de l'API");
+
+        const pct = Math.round(data.probabilite_pluie * 1000) / 10;
+        const pluie = data.prediction === 1;
+        verdict.textContent = pluie ? "🌧️ Pluie" : "☀️ Pas de pluie";
+        verdict.style.color = pluie ? "var(--rain)" : "var(--sun)";
+        barre.style.width = pct + "%";
+        barre.style.background = pluie ? "var(--rain)" : "var(--sun)";
+        proba.textContent = "Probabilité de pluie : " + pct + " %";
+      } catch (e) {
+        verdict.textContent = "Erreur";
+        verdict.className = "verdict error";
+        proba.textContent = e.message;
+        barre.style.width = "0";
+      }
+      resultat.classList.add("show");
+      bouton.disabled = false;
+      bouton.textContent = "Prédire";
+    });
+
+    fetch("/api/")
+      .then((r) => r.json())
+      .then((d) => { document.getElementById("modele").textContent = "Modèle : " + d.modele; })
+      .catch(() => { document.getElementById("modele").textContent = "API injoignable"; });
+  </script>
+</body>
+</html>

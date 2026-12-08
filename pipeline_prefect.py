@@ -13,6 +13,8 @@ Utilisation :
     python pipeline_prefect.py --flow docker-run
     python pipeline_prefect.py --flow docker-push
     python pipeline_prefect.py --flow cd
+    python pipeline_prefect.py --flow stack
+    python pipeline_prefect.py --flow stack-down
 """
 
 import argparse
@@ -206,6 +208,25 @@ def docker_push():
     get_run_logger().info("Image publiée : %s", remote)
 
 
+@task(name="compose-up")
+def compose_up():
+    """Lancer les 3 conteneurs (API, interface web, MLflow) avec docker compose."""
+    # supprimer les anciens conteneurs lancés avec "docker run"
+    for name in [CONTAINER_NAME, "web-meteo", "mlflow-meteo"]:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+    _run(["docker", "compose", "up", "-d", "--build"])
+    logger = get_run_logger()
+    logger.info("API       : http://127.0.0.1:8000/docs")
+    logger.info("Interface : http://127.0.0.1:8090")
+    logger.info("MLflow    : http://127.0.0.1:5000")
+
+
+@task(name="compose-down")
+def compose_down():
+    """Arrêter et supprimer les conteneurs du docker compose."""
+    _run(["docker", "compose", "down"])
+
+
 # ---------------------------------------------------------------
 # Flows
 # ---------------------------------------------------------------
@@ -287,6 +308,19 @@ def flow_cd():
     docker_run()
 
 
+@flow(name="stack", log_prints=True)
+def flow_stack():
+    """Exporter le modèle MLflow puis lancer API + interface web + MLflow."""
+    task_export_mlflow_model()
+    compose_up()
+
+
+@flow(name="stack-down", log_prints=True)
+def flow_stack_down():
+    """Arrêter tous les conteneurs du projet."""
+    compose_down()
+
+
 FLOWS = {
     "install": flow_install,
     "code": flow_code,
@@ -299,6 +333,8 @@ FLOWS = {
     "docker-run": flow_docker_run,
     "docker-push": flow_docker_push,
     "cd": flow_cd,
+    "stack": flow_stack,
+    "stack-down": flow_stack_down,
 }
 
 

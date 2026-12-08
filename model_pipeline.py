@@ -5,6 +5,8 @@ Chaque étape du pipeline ML est une fonction réutilisable.
 Le suivi des expériences est fait avec MLflow.
 """
 
+import os
+
 import pandas as pd
 import joblib
 import mlflow
@@ -23,7 +25,9 @@ from sklearn.metrics import (
 # ---------------------------------------------------------------
 # Configuration MLflow
 # ---------------------------------------------------------------
-MLFLOW_TRACKING_URI = "sqlite:///mlflow.db"
+# Base locale par défaut, ou serveur MLflow (conteneur) si la variable est définie
+# ex. : export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
+MLFLOW_TRACKING_URI = os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
 MLFLOW_EXPERIMENT = "prediction-pluie"
 
 MLFLOW_MODEL_DIR = "mlflow_model"

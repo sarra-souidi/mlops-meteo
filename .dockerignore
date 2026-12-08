@@ -31,3 +31,8 @@ model_pipeline_avant_mlflow.py
 *.ipynb
 Dockerfile
 .dockerignore
+
+# Autres images du projet (bonus)
+web/
+mlflow_server/
+docker-compose.yml
